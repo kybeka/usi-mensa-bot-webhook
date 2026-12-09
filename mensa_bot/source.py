@@ -34,6 +34,7 @@ PRICE_LABEL_ALIASES = {
     "esterne": "esterni",
 }
 CLOSED_RE = re.compile(r"\b(chiuso|chiusa|festa|festivo|ferie)\b", re.IGNORECASE)
+BLANK_DAY_CLOSURE_NOTE = "Chiuso"
 
 
 class MenuError(RuntimeError):
@@ -135,6 +136,17 @@ def _parse_item(section: Tag) -> MenuItem:
     )
 
 
+def _is_blank_day(sections: list[Tag]) -> bool:
+    if not sections:
+        return False
+    return all(
+        _text(section.select_one(".menu-category-tag"))
+        and section.select_one(".menu-item h3") is not None
+        and not _text(section.select_one(".menu-item h3"))
+        for section in sections
+    )
+
+
 def _find_italian_heading(soup: BeautifulSoup) -> Tag:
     for heading in soup.find_all("h1"):
         if WEEK_NUMBER_RE.search(_text(heading)):
@@ -177,14 +189,17 @@ def parse_weekly_menu(
 
     days: list[DailyMenu] = []
     for index, (label, panel) in enumerate(zip(tab_labels, panels, strict=True)):
-        items = tuple(_parse_item(section) for section in panel.select(".menu-section"))
-        closure_note = None
+        sections = panel.select(".menu-section")
+        blank_day = _is_blank_day(sections)
+        items = () if blank_day else tuple(_parse_item(section) for section in sections)
+        closure_note = BLANK_DAY_CLOSURE_NOTE if blank_day else None
         if not items:
             panel_text = _text(panel)
-            closed_match = CLOSED_RE.search(panel_text)
-            if not closed_match:
+            closed_match = CLOSED_RE.search(panel_text) if not blank_day else None
+            if not blank_day and not closed_match:
                 raise MenuStructureError(f"{label} has no menu items and no closure notice.")
-            closure_note = panel_text
+            if closed_match:
+                closure_note = panel_text
         days.append(
             DailyMenu(
                 date=start_date + timedelta(days=index),

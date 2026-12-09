@@ -75,3 +75,4 @@ Each fork has an independent workflow history and can therefore send its own ann
 No subscriber-facing fallback is sent for network or parsing failures. A published-week mismatch uses a cached menu only when that snapshot covers the requested date and passes strict parsing; otherwise the run fails and records the reason.
 
 Closed weekdays are accepted only when the source contains an explicit closure notice. An unexplained empty panel is treated as a structural failure.
+A weekday whose menu sections are all present but whose dish names are all blank is also treated as closed, matching 1908's holiday-page format. A partially blank weekday remains a structural failure.
