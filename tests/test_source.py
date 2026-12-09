@@ -76,3 +76,23 @@ def test_rejects_empty_day_without_closure_notice(fixture_html: str) -> None:
     )
     with pytest.raises(MenuStructureError, match="Venerdì has no menu items"):
         parse_weekly_menu(broken)
+
+
+def test_treats_a_fully_blank_day_as_closed(fixture_html: str) -> None:
+    blank_holiday = fixture_html.replace("<h3>Panzanella</h3>", "<h3>&nbsp;</h3>", 1)
+
+    menu = parse_weekly_menu(blank_holiday)
+
+    assert menu.days[1].items == ()
+    assert menu.days[1].closure_note == "Chiuso"
+
+
+def test_rejects_a_partially_blank_day(fixture_html: str) -> None:
+    broken = fixture_html.replace(
+        "<h3>Tortilla con patate &amp; cipolle</h3>",
+        "<h3>&nbsp;</h3>",
+        1,
+    )
+
+    with pytest.raises(MenuStructureError, match="missing its category or dish name"):
+        parse_weekly_menu(broken)

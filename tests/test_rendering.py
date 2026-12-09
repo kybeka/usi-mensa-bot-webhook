@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from mensa_bot.rendering import (
     DISCORD_EMBED_TOTAL_LIMIT,
     DISCORD_FIELD_VALUE_LIMIT,
@@ -34,3 +36,17 @@ def test_discord_messages_are_within_limits_and_disable_mentions(weekly_menu) ->
             assert len(field["value"]) <= DISCORD_FIELD_VALUE_LIMIT
             total += len(field["name"]) + len(field["value"])
         assert total <= DISCORD_EMBED_TOTAL_LIMIT
+
+
+def test_weekly_messages_show_a_closed_day(weekly_menu) -> None:
+    closed_day = replace(weekly_menu.days[1], items=(), closure_note="Chiuso")
+    menu = replace(
+        weekly_menu,
+        days=(weekly_menu.days[0], closed_day, *weekly_menu.days[2:]),
+    )
+
+    telegram = render_telegram_week(menu)
+    discord = render_discord_week(menu)
+
+    assert "<b>Martedì 8 settembre</b>\nChiuso" in telegram
+    assert discord["embeds"][0]["fields"][1]["value"] == "Chiuso"
