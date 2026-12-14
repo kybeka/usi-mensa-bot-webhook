@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -56,6 +57,30 @@ def test_monday_sends_weekly_then_daily_and_pins_weekly(weekly_menu) -> None:
     assert outcome.weekly_sent is True
     assert outcome.weekly_pinned is True
     assert outcome.daily_sent is True
+
+
+def test_fully_closed_week_sends_only_the_monday_overview(weekly_menu) -> None:
+    closed_week = replace(
+        weekly_menu,
+        days=tuple(replace(day, items=(), closure_note="Chiuso") for day in weekly_menu.days),
+    )
+    telegram = FakeTelegram()
+    discord = FakeDiscord()
+
+    outcome = run_job(
+        live_settings(),
+        now=datetime(2026, 9, 7, 10, tzinfo=ZoneInfo("Europe/Zurich")),
+        menu=closed_week,
+        telegram=telegram,
+        discord=discord,
+    )
+
+    assert [event[0] for event in telegram.events] == ["send", "pin"]
+    assert len(discord.payloads) == 1
+    assert all(field["value"] == "Chiuso" for field in discord.payloads[0]["embeds"][0]["fields"])
+    assert outcome.weekly_sent is True
+    assert outcome.weekly_pinned is True
+    assert outcome.daily_sent is False
 
 
 def test_tuesday_sends_only_daily(weekly_menu) -> None:

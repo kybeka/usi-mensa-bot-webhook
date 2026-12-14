@@ -46,6 +46,38 @@ def test_accepts_esterne_as_an_external_price_label(fixture_html: str) -> None:
     assert menu.days[0].items[0].prices.external == Decimal("13.00")
 
 
+def test_parses_multiple_side_dishes_from_headings(fixture_html: str) -> None:
+    html = fixture_html.replace(
+        "<h3>Panzanella</h3>",
+        "<h3>Patate al forno</h3><h3>Carote all’evo</h3><h3>Broccoli al vapore</h3>",
+        1,
+    )
+
+    menu = parse_weekly_menu(html)
+
+    assert menu.days[1].items[0].name == (
+        "Patate al forno · Carote all’evo · Broccoli al vapore"
+    )
+
+
+def test_parses_multiple_side_dishes_from_paragraphs(fixture_html: str) -> None:
+    html = fixture_html.replace(
+        "<h3>Panzanella</h3>",
+        (
+            "<p><span>Patate al forno</span></p>"
+            "<p><span>Carote all’evo</span></p>"
+            "<p><span>Broccoli al vapore</span></p>"
+        ),
+        1,
+    )
+
+    menu = parse_weekly_menu(html)
+
+    assert menu.days[1].items[0].name == (
+        "Patate al forno · Carote all’evo · Broccoli al vapore"
+    )
+
+
 def test_rejects_an_unknown_price_label(fixture_html: str) -> None:
     broken = fixture_html.replace("Esterni:", "Visitatori:", 1)
 
@@ -96,3 +128,21 @@ def test_rejects_a_partially_blank_day(fixture_html: str) -> None:
 
     with pytest.raises(MenuStructureError, match="missing its category or dish name"):
         parse_weekly_menu(broken)
+
+
+def test_treats_a_fully_blank_week_as_closed(fixture_html: str) -> None:
+    closed_week = fixture_html
+    for name in (
+        "Tortilla con patate &amp; cipolle",
+        "Pennette al salmone",
+        "Panzanella",
+        "Ossobuco alla gremolada",
+        "Insalata a buffet",
+        "Dessert del giorno",
+    ):
+        closed_week = closed_week.replace(f"<h3>{name}</h3>", "<h3>&nbsp;</h3>", 1)
+
+    menu = parse_weekly_menu(closed_week)
+
+    assert all(day.items == () for day in menu.days)
+    assert all(day.closure_note == "Chiuso" for day in menu.days)

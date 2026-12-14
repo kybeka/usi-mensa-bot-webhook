@@ -63,6 +63,25 @@ def _text(node: Tag | None) -> str:
     return " ".join(node.get_text(" ", strip=True).split()) if node else ""
 
 
+def _item_name(section: Tag) -> str:
+    item = section.select_one(".menu-item")
+    if not isinstance(item, Tag):
+        return ""
+
+    headings = tuple(value for node in item.select("h3") if (value := _text(node)))
+    if headings:
+        return " · ".join(headings)
+
+    paragraphs = []
+    for node in item.find_all("p", recursive=False):
+        classes = set(node.get("class", ()))
+        if classes.intersection({"menu-note", "menu-price"}):
+            continue
+        if value := _text(node):
+            paragraphs.append(value)
+    return " · ".join(paragraphs)
+
+
 def parse_date_range(value: str) -> tuple[date, date]:
     match = DATE_RANGE_RE.search(value)
     if not match:
@@ -111,7 +130,7 @@ def _dietary_tags(category: str) -> tuple[str, ...]:
 
 def _parse_item(section: Tag) -> MenuItem:
     category = _text(section.select_one(".menu-category-tag"))
-    name = _text(section.select_one(".menu-item h3"))
+    name = _item_name(section)
     note = _text(section.select_one(".menu-note")) or None
     if not category or not name:
         raise MenuStructureError("A menu section is missing its category or dish name.")
@@ -141,8 +160,7 @@ def _is_blank_day(sections: list[Tag]) -> bool:
         return False
     return all(
         _text(section.select_one(".menu-category-tag"))
-        and section.select_one(".menu-item h3") is not None
-        and not _text(section.select_one(".menu-item h3"))
+        and not _item_name(section)
         for section in sections
     )
 

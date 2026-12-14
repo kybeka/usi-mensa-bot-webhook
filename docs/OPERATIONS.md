@@ -76,3 +76,4 @@ No subscriber-facing fallback is sent for network or parsing failures. A publish
 
 Closed weekdays are accepted only when the source contains an explicit closure notice. An unexplained empty panel is treated as a structural failure.
 A weekday whose menu sections are all present but whose dish names are all blank is also treated as closed, matching 1908's holiday-page format. A partially blank weekday remains a structural failure.
+If all five weekdays use that holiday format, the Monday overview is still published and pinned with every day marked `Chiuso`; no daily food message is fabricated. Side-dish names are accepted from both the original heading markup and 1908's paragraph-based variant.
