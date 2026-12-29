@@ -31,9 +31,28 @@ def test_live_payload_validation_runs_in_dry_run_mode_before_the_lock() -> None:
     validation_block = workflow[validation:lock]
 
     assert restore < prepare < validation < save < lock
-    assert "if: github.event_name == 'schedule' || inputs.delivery_mode == 'live'" in validation_block
+    assert "if: steps.snapshot.outputs.ready == 'true'" in validation_block
     assert "DELIVERY_MODE: dry-run" in validation_block
     assert "MENU_SNAPSHOT_PATH: menu-cache/current-week.html" in validation_block
+
+
+def test_holiday_skip_bypasses_all_live_delivery_steps() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    steps = {block.splitlines()[0]: block for block in workflow.split("      - name: ")[1:]}
+    assert "id: snapshot" in steps["Prepare the current-week menu snapshot"]
+    assert "if: steps.snapshot.outputs.ready == 'false'" in steps["Record holiday skip"]
+    for name in (
+        "Validate the live payload before acquiring the lock",
+        "Save the current-week menu snapshot",
+        "Check the per-day delivery lock",
+        "Create the per-day delivery marker",
+        "Acquire the per-day delivery lock",
+    ):
+        assert "if: steps.snapshot.outputs.ready == 'true'" in steps[name]
+    assert (
+        "if: env.DELIVERY_MODE == 'dry-run' || steps.snapshot.outputs.ready == 'true'"
+        in steps["Send channel menu"]
+    )
 
 
 def test_live_delivery_uses_a_daily_cache_key_and_the_validated_snapshot() -> None:

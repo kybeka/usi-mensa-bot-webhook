@@ -2,8 +2,13 @@ from datetime import date
 
 import pytest
 
-from mensa_bot.snapshot import prepare_menu_snapshot
-from mensa_bot.source import FetchedMenuPage, MenuFetchError, PublishedWeekMismatch
+from mensa_bot.snapshot import main, prepare_menu_snapshot
+from mensa_bot.source import (
+    FetchedMenuPage,
+    MenuFetchError,
+    MenuStructureError,
+    PublishedWeekMismatch,
+)
 
 
 def _fetcher(html: str):
@@ -19,6 +24,101 @@ def _following_week(html: str) -> str:
     return html.replace("07-11.09.2026", "14-18.09.2026").replace(
         "SETTIMANA 37", "SETTIMANA 38"
     )
+
+
+@pytest.fixture
+def old_menu(fixture_html):
+    return fixture_html.replace("07-11.09.2026", "21-25.12.2026").replace(
+        "SETTIMANA 37", "SETTIMANA 52"
+    )
+
+
+@pytest.fixture
+def current_menu(fixture_html):
+    return fixture_html.replace("07-11.09.2026", "28.12.2026-01.01.2027").replace(
+        "SETTIMANA 37", "SETTIMANA 53"
+    )
+
+
+def _prepare(target, path, html):
+    return prepare_menu_snapshot(
+        target,
+        path,
+        source_url="https://menu.example/menu",
+        timeout_seconds=12,
+        fetcher=_fetcher(html),
+    )
+
+
+@pytest.mark.parametrize("target", [date(2026, 12, 28), date(2026, 12, 29), date(2027, 1, 1)])
+def test_expired_menu_skips_only_during_closure(old_menu, tmp_path, target, capsys):
+    path = tmp_path / "menu.html"
+    result = _prepare(target, path, old_menu)
+    assert result is None
+    assert not path.exists()
+    assert "reason=holiday_stale_menu" in capsys.readouterr().out
+
+
+def test_expired_cache_is_never_republished_or_replaced_with_stale_data(
+    old_menu, fixture_html, tmp_path
+):
+    path = tmp_path / "menu.html"
+    path.write_text(fixture_html, encoding="utf-8")
+    assert _prepare(date(2026, 12, 29), path, old_menu) is None
+    assert path.read_text(encoding="utf-8") == fixture_html
+
+
+def test_holiday_fetch_errors_still_fail(tmp_path):
+    def unavailable(*args, **kwargs):
+        raise MenuFetchError("offline")
+
+    with pytest.raises(MenuFetchError, match="offline"):
+        prepare_menu_snapshot(
+            date(2026, 12, 29), tmp_path / "menu.html", fetcher=unavailable, retries=1
+        )
+
+
+@pytest.mark.parametrize("target", [date(2026, 12, 25), date(2027, 1, 4), date(2027, 12, 28)])
+def test_stale_menus_still_fail_outside_confirmed_dates(fixture_html, tmp_path, target):
+    with pytest.raises(PublishedWeekMismatch):
+        _prepare(target, tmp_path / "menu.html", fixture_html)
+
+
+@pytest.mark.parametrize("source", ["live", "cache", "skip"])
+def test_holiday_workflow_output(monkeypatch, tmp_path, old_menu, current_menu, source):
+    path = tmp_path / "menu.html"
+    output = tmp_path / "output"
+    if source == "cache":
+        path.write_text(current_menu, encoding="utf-8")
+    html = current_menu if source == "live" else old_menu
+    monkeypatch.setenv("DELIVERY_DATE", "2026-12-29")
+    monkeypatch.setenv("MENU_SNAPSHOT_PATH", str(path))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(
+        "mensa_bot.snapshot._fetch_with_retry", lambda *args, **kwargs: FetchedMenuPage(html, None)
+    )
+    assert main() == 0
+    if source == "skip":
+        assert output.read_text() == "ready=false\n"
+        assert not path.exists()
+    else:
+        assert output.read_text() == "ready=true\n"
+        assert path.read_text() == current_menu
+
+
+def test_holiday_does_not_mask_future_or_broken_menus(old_menu, tmp_path):
+    path = tmp_path / "menu.html"
+    target = date(2026, 12, 29)
+    future = old_menu.replace("21-25.12.2026", "04-08.01.2027").replace(
+        "SETTIMANA 52", "SETTIMANA 1"
+    )
+    with pytest.raises(PublishedWeekMismatch):
+        _prepare(target, path, future)
+    with pytest.raises(MenuStructureError):
+        _prepare(target, path, "broken")
+    path.write_text("broken", encoding="utf-8")
+    with pytest.raises(PublishedWeekMismatch, match="No valid cached menu"):
+        _prepare(target, path, old_menu)
 
 
 def test_saves_a_valid_live_week(fixture_html: str, tmp_path) -> None:

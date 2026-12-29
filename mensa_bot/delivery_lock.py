@@ -65,6 +65,21 @@ def _run_local_date(run: dict[str, Any], timezone: str) -> date | None:
     return timestamp.astimezone(ZoneInfo(timezone)).date()
 
 
+def _confirmed_holiday_skip(jobs: dict[str, Any]) -> bool:
+    entries = jobs.get("jobs")
+    if not isinstance(entries, list) or len(entries) != 1:
+        return False
+    job = entries[0]
+    if not isinstance(job, dict) or job.get("name") != "send-channel":
+        return False
+    steps = {step["name"]: step["conclusion"] for step in job.get("steps", [])}
+    return (
+        steps.get("Record holiday skip") == "success"
+        and steps.get("Acquire the per-day delivery lock") == "skipped"
+        and steps.get("Send channel menu") == "skipped"
+    )
+
+
 def find_delivery_lock(
     *,
     repository: str,
@@ -116,6 +131,20 @@ def find_delivery_lock(
             and protects_date
             and _run_local_date(run, timezone) == delivery_date
         ):
+            # A successful holiday skip must leave room for a later manual delivery.
+            if (
+                run.get("status") == "completed"
+                and title.endswith("(live)")
+                and run.get("id")
+            ):
+                jobs = _github_json(
+                    client,
+                    f"{repository_url}/actions/runs/{run['id']}/jobs",
+                    token,
+                    params={"per_page": 100},
+                )
+                if _confirmed_holiday_skip(jobs):
+                    continue
             return LockEvidence("workflow_run", str(run.get("html_url", "unknown")))
     return None
 

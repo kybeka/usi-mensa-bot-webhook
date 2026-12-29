@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from mensa_bot.delivery_lock import find_delivery_lock
 
 
@@ -89,6 +91,47 @@ def test_successful_scheduled_run_locks_legacy_delivery() -> None:
 
     assert evidence is not None
     assert evidence.kind == "workflow_run"
+
+
+@pytest.mark.parametrize(
+    "record,acquire,send,locked",
+    [
+        ("success", "skipped", "skipped", False),
+        ("skipped", "success", "success", True),
+        ("success", "success", "skipped", True),
+        ("skipped", "skipped", "skipped", True),
+    ],
+)
+def test_only_confirmed_holiday_skips_allow_another_live_attempt(
+    record, acquire, send, locked
+) -> None:
+    run = {
+        "id": 100,
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success",
+        "display_title": "Send 1908 menu (live)",
+        "created_at": "2026-12-29T10:00:00Z",
+    }
+    steps = [
+        {"name": "Record holiday skip", "conclusion": record},
+        {"name": "Acquire the per-day delivery lock", "conclusion": acquire},
+        {"name": "Send channel menu", "conclusion": send},
+    ]
+    session = FakeSession([
+        FakeResponse({"artifacts": []}),
+        FakeResponse({"workflow_runs": [run]}),
+        FakeResponse({"jobs": [{"name": "send-channel", "steps": steps}]}),
+    ])
+    evidence = find_delivery_lock(
+        repository="owner/repository",
+        token="token",
+        delivery_date=date(2026, 12, 29),
+        current_run_id=200,
+        session=session,
+    )
+    assert (evidence is not None) == locked
+    assert session.gets[-1][0].endswith("/actions/runs/100/jobs")
 
 
 def test_failed_and_dry_run_attempts_do_not_lock_delivery() -> None:

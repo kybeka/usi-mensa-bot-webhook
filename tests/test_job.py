@@ -59,6 +59,21 @@ def test_monday_sends_weekly_then_daily_and_pins_weekly(weekly_menu) -> None:
     assert outcome.daily_sent is True
 
 
+def test_expired_menu_during_closure_sends_nothing(weekly_menu) -> None:
+    telegram = FakeTelegram()
+    discord = FakeDiscord()
+    outcome = run_job(
+        live_settings(),
+        now=datetime(2026, 12, 28, 11, tzinfo=ZoneInfo("Europe/Zurich")),
+        menu=weekly_menu,
+        telegram=telegram,
+        discord=discord,
+    )
+    assert outcome.skipped_reason == "holiday_stale_menu"
+    assert telegram.events == []
+    assert discord.payloads == []
+
+
 def test_fully_closed_week_sends_only_the_monday_overview(weekly_menu) -> None:
     closed_week = replace(
         weekly_menu,

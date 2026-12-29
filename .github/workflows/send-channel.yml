@@ -82,35 +82,40 @@ jobs:
             menu-snapshot-${{ steps.delivery-date.outputs.week_key }}-
 
       - name: Prepare the current-week menu snapshot
+        id: snapshot
         if: env.DELIVERY_MODE == 'live'
         env:
           DELIVERY_DATE: ${{ steps.delivery-date.outputs.date }}
           MENU_SNAPSHOT_PATH: menu-cache/current-week.html
         run: python -m mensa_bot.snapshot
 
+      - name: Record holiday skip
+        if: steps.snapshot.outputs.ready == 'false'
+        run: echo "Holiday closure period. Only an outdated menu was available. Nothing sent." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate the live payload before acquiring the lock
-        if: github.event_name == 'schedule' || inputs.delivery_mode == 'live'
+        if: steps.snapshot.outputs.ready == 'true'
         env:
           DELIVERY_MODE: dry-run
           MENU_SNAPSHOT_PATH: menu-cache/current-week.html
         run: python channel_job.py
 
       - name: Save the current-week menu snapshot
-        if: env.DELIVERY_MODE == 'live' && steps.menu-snapshot-cache.outputs.cache-hit != 'true'
+        if: steps.snapshot.outputs.ready == 'true' && steps.menu-snapshot-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: menu-cache
           key: menu-snapshot-${{ steps.delivery-date.outputs.week_key }}-${{ steps.delivery-date.outputs.date }}
 
       - name: Check the per-day delivery lock
-        if: env.DELIVERY_MODE == 'live'
+        if: steps.snapshot.outputs.ready == 'true'
         env:
           DELIVERY_DATE: ${{ steps.delivery-date.outputs.date }}
           GH_TOKEN: ${{ github.token }}
         run: python -m mensa_bot.delivery_lock
 
       - name: Create the per-day delivery marker
-        if: env.DELIVERY_MODE == 'live'
+        if: steps.snapshot.outputs.ready == 'true'
         run: |
           mkdir -p delivery-lock-state
           printf 'date=%s\nrun_id=%s\n' \
@@ -118,7 +123,7 @@ jobs:
             "$GITHUB_RUN_ID" > delivery-lock-state/attempt.txt
 
       - name: Acquire the per-day delivery lock
-        if: env.DELIVERY_MODE == 'live'
+        if: steps.snapshot.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.delivery-date.outputs.lock_name }}
@@ -128,6 +133,7 @@ jobs:
           compression-level: 0
 
       - name: Send channel menu
+        if: env.DELIVERY_MODE == 'dry-run' || steps.snapshot.outputs.ready == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

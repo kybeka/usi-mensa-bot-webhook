@@ -21,6 +21,7 @@ from .source import (
     fetch_weekly_menu,
     parse_weekly_menu,
     require_current_week,
+    stale_during_closure,
 )
 
 
@@ -104,6 +105,8 @@ def run_job(
 
     weekly_menu = menu or _load_weekly_menu(settings)
     target_date = now_local.date()
+    if not settings.menu_snapshot_path and stale_during_closure(weekly_menu, target_date):
+        return JobOutcome(None, False, False, False, "holiday_stale_menu")
     require_current_week(weekly_menu, target_date)
     today_menu = weekly_menu.menu_for(target_date)
     if today_menu is None:
