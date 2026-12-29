@@ -58,7 +58,13 @@ If a live run fails after acquiring its artifact, delete that artifact only afte
 
 On Monday, the bot sends the compact weekly overview before the detailed daily menu. It pins the overview on Telegram. Incoming Discord webhooks cannot manage pins, so the overview is posted there without pinning.
 
-The overview describes the week starting that morning. If 1908 has not published the current week and no validated current-week snapshot exists, the job fails without sending stale content.
+The overview describes the week starting that morning. It requires a current menu from 1908 or a validated current-week snapshot.
+
+## Holiday periods
+
+From 28 December 2026 through 1 January 2027 inclusive, the bot quietly skips an expired menu if the cache is missing or also expired. This window follows the [USI Academy administrative closure dates](https://www.arc.usi.ch/en/practical-information/academic-calendar) and [USI holiday calendar](https://www.desk.usi.ch/en/node/1837). These dates do not establish cafeteria hours. A current menu still takes priority.
+
+A skip records `holiday_stale_menu` in the log. It saves no snapshot, acquires no delivery lock and sends no announcement. A later manual run can still deliver a newly published menu that day. The dates do not repeat annually. For another confirmed closure, add an inclusive range to `CONFIRMED_CLOSURES` in `mensa_bot/source.py` and document its source here.
 
 ## One-time migration announcement
 
@@ -72,7 +78,7 @@ Each fork has an independent workflow history and can therefore send its own ann
 
 ## Failure behavior
 
-No subscriber-facing fallback is sent for network or parsing failures. A published-week mismatch uses a cached menu only when that snapshot covers the requested date and passes strict parsing; otherwise the run fails and records the reason.
+Network and parsing failures still raise alerts during holidays. A published-week mismatch requires a validated snapshot covering the requested date unless the expired-menu exception above applies. A future menu alone always fails. No subscriber-facing fallback is sent.
 
 Closed weekdays are accepted only when the source contains an explicit closure notice. An unexplained empty panel is treated as a structural failure.
 A weekday whose menu sections are all present but whose dish names are all blank is also treated as closed, matching 1908's holiday-page format. A partially blank weekday remains a structural failure.

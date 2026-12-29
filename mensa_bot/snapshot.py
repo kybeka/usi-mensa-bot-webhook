@@ -15,6 +15,7 @@ from .source import (
     fetch_menu_page,
     parse_weekly_menu,
     require_current_week,
+    stale_during_closure,
 )
 
 
@@ -51,9 +52,11 @@ def _fetch_with_retry(
     raise MenuFetchError(f"Menu snapshot fetch failed after {retries} attempts: {last_error}")
 
 
-def _read_cached_menu(path: Path, *, source_url: str) -> WeeklyMenu:
+def _read_cached_menu(path: Path, *, source_url: str) -> WeeklyMenu | None:
     try:
         html = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except OSError as exc:
         raise MenuFetchError(f"Could not read cached menu snapshot {path}: {exc}") from exc
     return parse_weekly_menu(html, source_url=source_url)
@@ -79,7 +82,8 @@ def prepare_menu_snapshot(
     backoff_seconds: float = 3,
     fetcher: Callable[..., FetchedMenuPage] = fetch_menu_page,
     sleep: Callable[[float], None] = time.sleep,
-) -> SnapshotOutcome:
+) -> SnapshotOutcome | None:
+    """Return None only for an expired menu during a confirmed closure."""
     if retries < 1:
         raise RuntimeError("SNAPSHOT_FETCH_RETRIES must be at least 1.")
 
@@ -102,6 +106,16 @@ def prepare_menu_snapshot(
     except PublishedWeekMismatch as live_error:
         try:
             cached_menu = _read_cached_menu(snapshot_path, source_url=source_url)
+            if stale_during_closure(live_menu, target_date) and (
+                cached_menu is None or cached_menu.end_date < target_date
+            ):
+                print(
+                    f"SNAPSHOT_SKIPPED reason=holiday_stale_menu target_date={target_date} "
+                    f"live_range={live_menu.start_date}..{live_menu.end_date}"
+                )
+                return None
+            if cached_menu is None:
+                raise MenuFetchError(f"No cached menu snapshot at {snapshot_path}.")
             require_current_week(cached_menu, target_date)
         except MenuError as cache_error:
             raise PublishedWeekMismatch(
@@ -130,7 +144,7 @@ def main() -> int:
         if not target_text or not snapshot_text:
             raise RuntimeError("DELIVERY_DATE and MENU_SNAPSHOT_PATH are required.")
 
-        prepare_menu_snapshot(
+        outcome = prepare_menu_snapshot(
             date.fromisoformat(target_text),
             Path(snapshot_text),
             source_url=os.getenv("MENU_URL", DEFAULT_MENU_URL).strip() or DEFAULT_MENU_URL,
@@ -138,6 +152,9 @@ def main() -> int:
             retries=int(os.getenv("SNAPSHOT_FETCH_RETRIES", "3")),
             backoff_seconds=float(os.getenv("SNAPSHOT_RETRY_BACKOFF_SECONDS", "3")),
         )
+        if output := os.getenv("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as stream:
+                print("ready=false" if outcome is None else "ready=true", file=stream)
         return 0
     except (MenuError, OSError, RuntimeError, ValueError) as exc:
         print(f"SNAPSHOT_FAILED error={exc}")

@@ -35,6 +35,8 @@ PRICE_LABEL_ALIASES = {
 }
 CLOSED_RE = re.compile(r"\b(chiuso|chiusa|festa|festivo|ferie)\b", re.IGNORECASE)
 BLANK_DAY_CLOSURE_NOTE = "Chiuso"
+# Date-specific exceptions only. See docs/OPERATIONS.md for calendar sources.
+CONFIRMED_CLOSURES = ((date(2026, 12, 28), date(2027, 1, 1)),)
 
 
 class MenuError(RuntimeError):
@@ -282,6 +284,12 @@ def fetch_weekly_menu(
         page.html,
         source_url=url,
         source_last_modified=page.last_modified,
+    )
+
+
+def stale_during_closure(menu: WeeklyMenu, target_date: date) -> bool:
+    return menu.end_date < target_date and any(
+        start <= target_date <= end for start, end in CONFIRMED_CLOSURES
     )
 
 
