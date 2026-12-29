@@ -62,9 +62,11 @@ The overview describes the week starting that morning. It requires a current men
 
 ## Holiday periods
 
-From 28 December 2026 through 1 January 2027 inclusive, the bot quietly skips an expired menu if the cache is missing or also expired. This window follows the [USI Academy administrative closure dates](https://www.arc.usi.ch/en/practical-information/academic-calendar) and [USI holiday calendar](https://www.desk.usi.ch/en/node/1837). These dates do not establish cafeteria hours. A current menu still takes priority.
+When the live menu has expired and the cache is missing or also expired, the bot reads the [USI office closures](https://www.desk.usi.ch/en/node/1837) and [Academy administrative closures](https://www.arc.usi.ch/en/practical-information/academic-calendar). An explicit match for the Zurich delivery date on either calendar lets the run skip quietly. The bot ignores teaching breaks and exam dates. It reads the published years each time, so there is no annual date list to maintain.
 
-A skip records `holiday_stale_menu` in the log. It saves no snapshot, acquires no delivery lock and sends no announcement. A later manual run can still deliver a newly published menu that day. The dates do not repeat annually. For another confirmed closure, add an inclusive range to `CONFIRMED_CLOSURES` in `mensa_bot/source.py` and document its source here.
+Office closures do not establish cafeteria hours. A current live or cached menu takes priority and bypasses the calendar lookup. If a calendar is unavailable or unreadable, the bot logs a warning and checks the other source. If neither confirms the date, the stale menu still raises an alert.
+
+A skip records `holiday_stale_menu` and the matching calendar URL in the log. It saves no snapshot, acquires no delivery lock and sends no announcement. A later manual run can still deliver a newly published menu that day.
 
 ## One-time migration announcement
 
@@ -78,7 +80,7 @@ Each fork has an independent workflow history and can therefore send its own ann
 
 ## Failure behavior
 
-Network and parsing failures still raise alerts during holidays. A published-week mismatch requires a validated snapshot covering the requested date unless the expired-menu exception above applies. A future menu alone always fails. No subscriber-facing fallback is sent.
+Menu network and parsing failures still raise alerts during holidays. A published-week mismatch requires a validated snapshot covering the requested date unless the expired-menu exception above applies. A future menu alone always fails. No subscriber-facing fallback is sent.
 
 Closed weekdays are accepted only when the source contains an explicit closure notice. An unexplained empty panel is treated as a structural failure.
 A weekday whose menu sections are all present but whose dish names are all blank is also treated as closed, matching 1908's holiday-page format. A partially blank weekday remains a structural failure.

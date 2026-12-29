@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 import requests
 from bs4 import BeautifulSoup, Tag
 
+from .holidays import is_office_closure
 from .models import DailyMenu, MenuItem, Prices, WeeklyMenu
 
 DEFAULT_MENU_URL = "https://menu.1908.ch/usi-supsi"
@@ -35,8 +36,6 @@ PRICE_LABEL_ALIASES = {
 }
 CLOSED_RE = re.compile(r"\b(chiuso|chiusa|festa|festivo|ferie)\b", re.IGNORECASE)
 BLANK_DAY_CLOSURE_NOTE = "Chiuso"
-# Date-specific exceptions only. See docs/OPERATIONS.md for calendar sources.
-CONFIRMED_CLOSURES = ((date(2026, 12, 28), date(2027, 1, 1)),)
 
 
 class MenuError(RuntimeError):
@@ -288,9 +287,7 @@ def fetch_weekly_menu(
 
 
 def stale_during_closure(menu: WeeklyMenu, target_date: date) -> bool:
-    return menu.end_date < target_date and any(
-        start <= target_date <= end for start, end in CONFIRMED_CLOSURES
-    )
+    return menu.end_date < target_date and is_office_closure(target_date)
 
 
 def require_current_week(menu: WeeklyMenu, target_date: date) -> None:
