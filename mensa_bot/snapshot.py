@@ -106,9 +106,9 @@ def prepare_menu_snapshot(
     except PublishedWeekMismatch as live_error:
         try:
             cached_menu = _read_cached_menu(snapshot_path, source_url=source_url)
-            if stale_during_closure(live_menu, target_date) and (
+            if (
                 cached_menu is None or cached_menu.end_date < target_date
-            ):
+            ) and stale_during_closure(live_menu, target_date):
                 print(
                     f"SNAPSHOT_SKIPPED reason=holiday_stale_menu target_date={target_date} "
                     f"live_range={live_menu.start_date}..{live_menu.end_date}"

@@ -51,7 +51,7 @@ def _prepare(target, path, html):
 
 
 @pytest.mark.parametrize("target", [date(2026, 12, 28), date(2026, 12, 29), date(2027, 1, 1)])
-def test_expired_menu_skips_only_during_closure(old_menu, tmp_path, target, capsys):
+def test_expired_menu_skips_only_during_closure(old_menu, tmp_path, target, capsys, calendars):
     path = tmp_path / "menu.html"
     result = _prepare(target, path, old_menu)
     assert result is None
@@ -60,7 +60,7 @@ def test_expired_menu_skips_only_during_closure(old_menu, tmp_path, target, caps
 
 
 def test_expired_cache_is_never_republished_or_replaced_with_stale_data(
-    old_menu, fixture_html, tmp_path
+    old_menu, fixture_html, tmp_path, calendars
 ):
     path = tmp_path / "menu.html"
     path.write_text(fixture_html, encoding="utf-8")
@@ -78,18 +78,20 @@ def test_holiday_fetch_errors_still_fail(tmp_path):
         )
 
 
-@pytest.mark.parametrize("target", [date(2026, 12, 25), date(2027, 1, 4), date(2027, 12, 28)])
-def test_stale_menus_still_fail_outside_confirmed_dates(fixture_html, tmp_path, target):
+@pytest.mark.parametrize("target", [date(2026, 12, 23), date(2027, 1, 4), date(2027, 12, 28)])
+def test_stale_menus_still_fail_outside_confirmed_dates(fixture_html, tmp_path, target, calendars):
     with pytest.raises(PublishedWeekMismatch):
         _prepare(target, tmp_path / "menu.html", fixture_html)
 
 
 @pytest.mark.parametrize("source", ["live", "cache", "skip"])
-def test_holiday_workflow_output(monkeypatch, tmp_path, old_menu, current_menu, source):
+def test_holiday_workflow_output(monkeypatch, tmp_path, old_menu, current_menu, source, calendars):
     path = tmp_path / "menu.html"
     output = tmp_path / "output"
     if source == "cache":
         path.write_text(current_menu, encoding="utf-8")
+    if source != "skip":
+        calendars.clear()  # Any unnecessary calendar request will raise KeyError.
     html = current_menu if source == "live" else old_menu
     monkeypatch.setenv("DELIVERY_DATE", "2026-12-29")
     monkeypatch.setenv("MENU_SNAPSHOT_PATH", str(path))
@@ -106,7 +108,7 @@ def test_holiday_workflow_output(monkeypatch, tmp_path, old_menu, current_menu, 
         assert path.read_text() == current_menu
 
 
-def test_holiday_does_not_mask_future_or_broken_menus(old_menu, tmp_path):
+def test_holiday_does_not_mask_future_or_broken_menus(old_menu, tmp_path, calendars):
     path = tmp_path / "menu.html"
     target = date(2026, 12, 29)
     future = old_menu.replace("21-25.12.2026", "04-08.01.2027").replace(
@@ -119,6 +121,13 @@ def test_holiday_does_not_mask_future_or_broken_menus(old_menu, tmp_path):
     path.write_text("broken", encoding="utf-8")
     with pytest.raises(PublishedWeekMismatch, match="No valid cached menu"):
         _prepare(target, path, old_menu)
+
+
+def test_unrecognized_calendars_keep_failure_alert(old_menu, tmp_path, calendars):
+    for url in calendars:
+        calendars[url] = "<p>No calendar</p>"
+    with pytest.raises(PublishedWeekMismatch):
+        _prepare(date(2026, 12, 29), tmp_path / "menu.html", old_menu)
 
 
 def test_saves_a_valid_live_week(fixture_html: str, tmp_path) -> None:

@@ -59,7 +59,7 @@ def test_monday_sends_weekly_then_daily_and_pins_weekly(weekly_menu) -> None:
     assert outcome.daily_sent is True
 
 
-def test_expired_menu_during_closure_sends_nothing(weekly_menu) -> None:
+def test_expired_menu_during_closure_sends_nothing(weekly_menu, calendars) -> None:
     telegram = FakeTelegram()
     discord = FakeDiscord()
     outcome = run_job(
@@ -116,7 +116,7 @@ def test_tuesday_sends_only_daily(weekly_menu) -> None:
     assert outcome.daily_sent is True
 
 
-def test_stale_week_fails_before_delivery(weekly_menu) -> None:
+def test_stale_week_fails_before_delivery(weekly_menu, calendars) -> None:
     telegram = FakeTelegram()
     discord = FakeDiscord()
 
