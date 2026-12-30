@@ -64,7 +64,13 @@ The overview describes the week starting that morning. It requires a current men
 
 When the live menu has expired and the cache is missing or also expired, the bot reads the [USI office closures](https://www.desk.usi.ch/en/node/1837) and [Academy administrative closures](https://www.arc.usi.ch/en/practical-information/academic-calendar). An explicit match for the Zurich delivery date on either calendar lets the run skip quietly. The bot ignores teaching breaks and exam dates. It reads the published years each time, so there is no annual date list to maintain.
 
-Office closures do not establish cafeteria hours. A current live or cached menu takes priority and bypasses the calendar lookup. If a calendar is unavailable or unreadable, the bot logs a warning and checks the other source. If neither confirms the date, the stale menu still raises an alert.
+Office closures do not establish cafeteria hours. A current live or cached menu takes priority and bypasses the calendar lookup. If a calendar is unavailable or unreadable, the bot checks that calendar's dates in `mensa_bot/office_closures.json`. A readable calendar overrides its own backup, including removed holidays. If neither source confirms the specific date and year, the stale menu still raises an alert.
+
+### Refresh and verification
+
+The maintainer's weekly Codex task runs `python -m mensa_bot.refresh_holidays` on a Mac with access to both calendars. GitHub runners have received HTTP 403 responses from both sites. The command replaces the tracked JSON only after both pages yield dated closures, with at least five entries and coverage through today for each. A failed read leaves the previous file intact. The task runs tests and submits changed dates through the normal pull request checks. Forks can run the same command from a machine with calendar access.
+
+The GitHub Actions workflow **Check menu without delivery** tests the backup and runs the same snapshot decision for today's Zurich date. It has read-only repository access, no messaging credentials and no send or delivery lock steps. It uses a fresh workspace without a cached menu.
 
 A skip records `holiday_stale_menu` and the matching calendar URL in the log. It saves no snapshot, acquires no delivery lock and sends no announcement. A later manual run can still deliver a newly published menu that day.
 

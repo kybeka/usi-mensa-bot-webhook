@@ -1,0 +1,43 @@
+name: Check menu without delivery
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/calendar.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Verify calendar backup and menu safeguards
+        run: python -m pytest -o addopts='' -q tests/test_holidays.py tests/test_snapshot.py
+      - name: Check today's live menu without publishing
+        id: snapshot
+        env:
+          MENU_SNAPSHOT_PATH: menu-cache/current-week.html
+          TZ: Europe/Zurich
+        run: |
+          export DELIVERY_DATE="$(date +%F)"
+          python -m mensa_bot.snapshot
+      - name: Verify the decision
+        env:
+          READY: ${{ steps.snapshot.outputs.ready }}
+        run: |
+          case "$READY" in
+            false) test ! -e menu-cache/current-week.html ;;
+            true) test -s menu-cache/current-week.html ;;
+            *) exit 1 ;;
+          esac
+          echo "Menu ready=$READY. No delivery attempted." >> "$GITHUB_STEP_SUMMARY"

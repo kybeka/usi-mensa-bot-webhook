@@ -19,7 +19,8 @@ def weekly_menu(fixture_html: str) -> WeeklyMenu:
 
 
 @pytest.fixture
-def calendars(monkeypatch):
+def calendars(monkeypatch, tmp_path):
+    monkeypatch.setattr(holidays, "BACKUP", tmp_path / "office_closures.json")
     pages = {
         holidays.USI_URL: """
             <ul><li><strong>Holidays (no courses)*</strong></li></ul>
