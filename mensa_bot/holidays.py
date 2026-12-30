@@ -69,7 +69,15 @@ def academy_closures(html: str) -> set[date]:
 
 
 def _fetch_calendar(url: str) -> str:
-    response = requests.get(url, timeout=10, headers={"Accept-Language": "en"})
+    response = requests.get(
+        url,
+        timeout=10,
+        headers={
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "en",
+            "User-Agent": "usi-mensa-bot/2.0 (+https://github.com/kybeka/usi-mensa-bot-webhook)",
+        },
+    )
     response.raise_for_status()
     return response.text
 
