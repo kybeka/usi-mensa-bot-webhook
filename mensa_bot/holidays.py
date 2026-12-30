@@ -1,7 +1,9 @@
 """Read dated office closures only when 1908 has left an expired menu online."""
 
+import json
 import re
 from datetime import date
+from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
@@ -9,6 +11,7 @@ from bs4 import BeautifulSoup
 
 USI_URL = "https://www.desk.usi.ch/en/node/1837"
 ACADEMY_URL = "https://www.arc.usi.ch/en/practical-information/academic-calendar"
+BACKUP = Path(__file__).with_name("office_closures.json")
 MONTHS = "January February March April May June July August September October November December".split()
 DATE_ENTRY = re.compile(
     r"(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?\s*([A-Za-z]+)\s+(\d{4})"
@@ -82,17 +85,38 @@ def _fetch_calendar(url: str) -> str:
     return response.text
 
 
+CALENDARS = {USI_URL: usi_closures, ACADEMY_URL: academy_closures}
+
+
+def live_dates(url: str) -> set[date]:
+    dates = CALENDARS[url](_fetch_calendar(url))
+    if not dates:
+        raise ValueError("No office closure dates found.")
+    return dates
+
+
+def backup_dates(url: str) -> set[date]:
+    data = json.loads(BACKUP.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get(url), list) or not data[url]:
+        raise ValueError("Missing calendar backup.")
+    return {date.fromisoformat(value) for value in data[url]}
+
+
 def is_office_closure(target: date) -> bool:
     confirmed = False
-    for url, parse in ((USI_URL, usi_closures), (ACADEMY_URL, academy_closures)):
+    for url in CALENDARS:
+        origin = "live"
         try:
-            dates = parse(_fetch_calendar(url))
-            if not dates:
-                raise ValueError("No office closure dates found.")
+            dates = live_dates(url)
         except (requests.RequestException, ValueError) as exc:
             print(f"WARN calendar_unavailable source={url} error={exc}")
-            continue
+            origin = "backup"
+            try:
+                dates = backup_dates(url)
+            except (OSError, ValueError, TypeError) as exc:
+                print(f"WARN backup_unavailable source={url} error={exc}")
+                continue
         if target in dates:
-            print(f"CALENDAR_CLOSURE date={target} source={url}")
+            print(f"CALENDAR_CLOSURE date={target} source={url} origin={origin}")
             confirmed = True
     return confirmed

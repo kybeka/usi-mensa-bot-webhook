@@ -1,9 +1,10 @@
+import json
 from datetime import date
 
 import pytest
 import requests
 
-from mensa_bot import holidays
+from mensa_bot import holidays, refresh_holidays
 
 
 def test_usi_parses_both_layouts_and_excludes_teaching_breaks(calendars):
@@ -52,3 +53,40 @@ def test_invalid_dates_cannot_authorize_a_skip(calendars, capsys):
     calendars[url] = calendars[url].replace("31 December", "33 December")
     assert not holidays.is_office_closure(date(2026, 12, 29))
     assert "calendar_unavailable" in capsys.readouterr().out
+
+
+def test_committed_calendar_file_is_valid():
+    for url in holidays.CALENDARS:
+        assert holidays.backup_dates(url)
+
+
+def test_refresh_is_repeatable_and_preserves_backup_on_failure(calendars):
+    today = date(2026, 12, 30)
+    calendars[holidays.USI_URL] += """
+        <ul><li><strong>USI offices closed*</strong><br>31 December 2026: Eve</li></ul>
+    """
+    assert refresh_holidays.refresh(today)
+    assert not refresh_holidays.refresh(today)
+    assert today in holidays.backup_dates(holidays.ACADEMY_URL)
+    original = holidays.BACKUP.read_bytes()
+    calendars[holidays.USI_URL] = calendars[holidays.USI_URL].replace("25May", "26May")
+    calendars[holidays.ACADEMY_URL] = "<p>Access denied</p>"
+    with pytest.raises(ValueError):
+        refresh_holidays.refresh(today)
+    assert holidays.BACKUP.read_bytes() == original
+
+
+def test_live_calendar_supersedes_saved_dates(calendars):
+    removed = date(2027, 1, 4)
+    holidays.BACKUP.write_text(json.dumps({url: [str(removed)] for url in calendars}))
+    assert not holidays.is_office_closure(removed)
+    calendars[holidays.ACADEMY_URL] = ""
+    assert holidays.is_office_closure(removed)
+
+
+@pytest.mark.parametrize("broken", ["{", "null", "[]", '{"bad": "data"}'])
+def test_broken_backup_does_not_confirm_holidays(calendars, broken):
+    holidays.BACKUP.write_text(broken)
+    for url in calendars:
+        calendars[url] = ""
+    assert not holidays.is_office_closure(date(2026, 12, 30))
