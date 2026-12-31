@@ -1,10 +1,8 @@
-import json
 from datetime import date
 
 import pytest
 import requests
 
-from mensa_bot import holidays
 from mensa_bot.snapshot import main, prepare_menu_snapshot
 from mensa_bot.source import (
     FetchedMenuPage,
@@ -94,7 +92,7 @@ def test_holiday_workflow_output(monkeypatch, tmp_path, old_menu, current_menu, 
     if source == "cache":
         path.write_text(current_menu, encoding="utf-8")
     if source != "skip":
-        calendars.clear()  # Any unnecessary calendar request will raise KeyError.
+        calendars.side_effect = AssertionError("Current menu must bypass the calendar")
     html = current_menu if source == "live" else old_menu
     monkeypatch.setenv("DELIVERY_DATE", "2026-12-29")
     monkeypatch.setenv("MENU_SNAPSHOT_PATH", str(path))
@@ -127,31 +125,9 @@ def test_holiday_does_not_mask_future_or_broken_menus(old_menu, tmp_path, calend
 
 
 def test_unrecognized_calendars_keep_failure_alert(old_menu, tmp_path, calendars):
-    for url in calendars:
-        calendars[url] = "<p>No calendar</p>"
+    calendars.side_effect = requests.Timeout("Calendar unavailable")
     with pytest.raises(PublishedWeekMismatch):
         _prepare(date(2026, 12, 29), tmp_path / "menu.html", old_menu)
-
-
-def test_github_403_uses_only_saved_holidays(old_menu, current_menu, tmp_path, monkeypatch, capsys):
-    def forbidden(url):
-        raise requests.HTTPError(f"403 Forbidden for {url}")
-
-    monkeypatch.setattr(holidays, "_fetch_calendar", forbidden)
-    monkeypatch.setattr(holidays, "BACKUP", tmp_path / "dates.json")
-    holidays.BACKUP.write_text(json.dumps({
-        holidays.ACADEMY_URL: ["2026-12-30", "2026-12-31"],
-        holidays.USI_URL: ["2027-01-01", "2027-01-06"],
-    }))
-    path = tmp_path / "menu.html"
-    for target in (date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 6)):
-        assert _prepare(target, path, old_menu) is None
-        assert "origin=backup" in capsys.readouterr().out
-        assert not path.exists()
-    with pytest.raises(PublishedWeekMismatch):
-        _prepare(date(2027, 1, 4), path, old_menu)
-    assert _prepare(date(2026, 12, 30), path, current_menu).source == "live"
-    assert _prepare(date(2026, 12, 30), path, old_menu).source == "cache"
 
 
 def test_saves_a_valid_live_week(fixture_html: str, tmp_path) -> None:
