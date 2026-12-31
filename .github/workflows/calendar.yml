@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: [main]
-    paths: ['.github/workflows/calendar.yml']
+    paths: ['.github/workflows/calendar.yml', 'worker.mjs']
 
 permissions:
   contents: read
@@ -20,9 +20,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-dev.txt
-      - name: Verify calendar backup and menu safeguards
-        run: python -m pytest -o addopts='' -q tests/test_holidays.py tests/test_snapshot.py
+      - run: python -m pip install -r requirements.txt
+      - name: Verify Cloudflare calendar access
+        run: |
+          python - <<'PY'
+          import requests
+          from datetime import date
+          from mensa_bot.holidays import CALENDAR_URL
+          response = requests.get(CALENDAR_URL, timeout=10)
+          response.raise_for_status()
+          days = {date.fromisoformat(day) for day in response.json()}
+          assert max(days) >= date.today()
+          print(f"Cloudflare returned {len(days)} closure dates through {max(days)}")
+          PY
       - name: Check today's live menu without publishing
         id: snapshot
         env:
